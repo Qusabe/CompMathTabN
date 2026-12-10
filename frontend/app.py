@@ -1,104 +1,69 @@
-#%%
-# app.py
+# Streamlit фронтенд для загрузки Excel-файлов
+
 import streamlit as st
-import pandas as pd
 import requests
-import io
-from urllib.parse import urljoin
 
-# Конфигурация приложения (не трогать)
-st.set_page_config(
-    page_title="Excel Analyzer",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-# URL бэкенда на render.com
-# Замените на свой URL после развертывания на render.com
+# URL бэкенд-сервера
 BACKEND_URL = "https://compmathtabn.onrender.com"
 
-# Функции для взаимодействия с бэкендом
-def check_api_status(): #(Не менять)
-    """Проверяем доступность API"""
-    try:
-        response = requests.get(BACKEND_URL, timeout=10)
-        return response.status_code == 200
-    except requests.RequestException:
-        return False
+# Настройка интерфейса Streamlit
+st.title("Преобразование координатных данных")
+st.write("""
+Загрузите Excel-файл (.xlsx) с колонками `Name`, `X`, `Y`, `Z`, и получите Markdown-отчет
+с преобразованными координатами.
+""")
 
-#Прим.Н.: Подобным образом добавить функции остальных эндпоинтов
-def process_excel(file):
-    """Отправляем Excel-файл на обработку в API и получаем Markdown-отчет"""
-    url = urljoin(BACKEND_URL, "/process-excel/")
-    files = {"file": file}
-    try:
-        response = requests.post(url, files=files)
-        if response.status_code == 200:
-            return response.content.decode('utf-8')
-        else:
-            st.error(f"Ошибка при обработке файла: {response.text}")
-            return None
-    except requests.RequestException as e:
-        st.error(f"Ошибка соединения с API: {str(e)}")
-        return None
+# Загрузка файла
+uploaded_file = st.file_uploader(
+    "Выберите Excel-файл",
+    type=["xlsx", "xls"],
+    help="Файл должен содержать колонки: Name, X, Y, Z"
+)
 
-# Интерфейс приложения
-def main():
-    st.title("📊 Анализатор Excel файлов")
-    st.markdown("""
-    Этот инструмент позволяет загрузить Excel-файл и получить аналитический отчет
-    в формате Markdown. Просто загрузите файл и нажмите кнопку "Анализировать".
-    """)
-
-    # Проверка статуса API (не менять)
-    if not check_api_status():
-        st.error("⚠️ Не удалось подключиться к API. Пожалуйста, проверьте соединение или попробуйте позже.")
-        return
-
-    # Загрузка файла (не менять)
-    uploaded_file = st.file_uploader("Выберите Excel файл", type=['xlsx', 'xls'])
-
-    if uploaded_file is not None:
-        # Показываем предварительный просмотр данных
-        try:
-            df = pd.read_excel(uploaded_file)
-            st.subheader("Предварительный просмотр данных")
-            st.dataframe(df.head(5))
-
-            # Получение основных статистик для информации
-            st.subheader("Базовая информация")
-            col1, col2, col3 = st.columns(3)
-            col1.metric("Строки", df.shape[0])
-            col2.metric("Столбцы", df.shape[1])
-            col3.metric("Пропущенные значения", df.isna().sum().sum())
-
-            # Сбрасываем указатель файла для повторного чтения
-            uploaded_file.seek(0)
-
-
-            #ПОДОГНАТЬ под текущее задание
-            if st.button("Преобразовать"):
-                with st.spinner("Обрабатываем данные..."):
-                    markdown_report = process_excel(uploaded_file)
-
-                if markdown_report:
-                    st.success("Отчет успешно создан!")
-
-                    # Показываем отчет в интерфейсе
-                    st.subheader("Отчет")
-                    st.markdown(markdown_report)
-
-                    # Предоставляем возможность скачать отчет
-                    st.download_button(
-                        label="Скачать отчет",
-                        data=markdown_report,
-                        file_name="report.md",
-                        mime="text/markdown",
+if uploaded_file is not None:
+    if st.button("Преобразовать координаты"):
+        with st.spinner("Обработка файла..."):
+            try:
+                # Отправка файла на бэкенд
+                files = {
+                    "file": (
+                        uploaded_file.name,
+                        uploaded_file,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     )
+                }
+                response = requests.post(
+                    f"{BACKEND_URL}/process-excel/",
+                    files=files,
+                    timeout=30
+                )
 
-        except Exception as e:
-            st.error(f"Ошибка при чтении файла: {str(e)}")
+                if response.status_code == 200:
+                    # Показ предпросмотра отчета
+                    st.markdown("### Предпросмотр отчета")
+                    st.markdown(response.content.decode('utf-8')[:1000] + "...")
 
-if __name__ == "__main__":
-    main()
+                    # Кнопка для скачивания
+                    st.download_button(
+                        label="Скачать полный Markdown-отчет",
+                        data=response.content,
+                        file_name="coordinate_report.md",
+                        mime="text/markdown"
+                    )
+                    st.success("Преобразование выполнено успешно!")
+
+                else:
+                    try:
+                        error_detail = response.json().get('detail', response.text)
+                    except ValueError:
+                        error_detail = response.text
+
+                    st.error(f"Ошибка сервера: {error_detail}")
+                    st.info("Проверьте, что файл содержит правильные колонки: Name, X, Y, Z")
+
+            except requests.exceptions.Timeout:
+                st.error("Превышено время ожидания ответа от сервера")
+            except requests.exceptions.RequestException as e:
+                st.error(f"Ошибка подключения: {str(e)}")
+            except Exception as e:
+                st.error(f"Неожиданная ошибка: {str(e)}")
