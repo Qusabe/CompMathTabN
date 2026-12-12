@@ -2,17 +2,15 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import Response
 import pandas as pd
 from io import BytesIO
-from coordinate_transform import GSK_2011, generate_markdown_report
+from coordinate_transform import GSK_2011, generate_markdown_report, BASE_SYSTEM
 import json
 import uvicorn  # Добавлен импорт uvicorn
 import threading
 import time
 import requests
 import os
-import math
 import tempfile
 from pathlib import Path
-from typing import Optional
 import pypandoc
 
 app = FastAPI(
@@ -28,32 +26,25 @@ with open(PARAMETERS_PATH, "r", encoding="utf-8") as f:
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-# ДОБАВЛЕНО: настройки преобразования из формы (незаполненные берутся из parameters.json)
+SYSTEMS = [BASE_SYSTEM, *PARAMETERS]
+
+
+# ИЗМЕНЕНО: пользователь выбирает исходную и конечную системы координат
 def transform_settings(
     source_system: str = Form("СК-42"),
-    dx: Optional[float] = Form(None),
-    dy: Optional[float] = Form(None),
-    dz: Optional[float] = Form(None),
-    wx: Optional[float] = Form(None),
-    wy: Optional[float] = Form(None),
-    wz: Optional[float] = Form(None),
-    m: Optional[float] = Form(None),
+    target_system: str = Form(BASE_SYSTEM),
 ):
-    if source_system not in PARAMETERS:
-        raise HTTPException(400, detail=f"Неизвестная система координат: {source_system}")
-
-    params = dict(PARAMETERS[source_system])
-    for key, value in zip(["ΔX", "ΔY", "ΔZ", "ωx", "ωy", "ωz", "m"], [dx, dy, dz, wx, wy, wz, m]):
-        if value is not None:
-            if not math.isfinite(value):
-                raise HTTPException(400, detail=f"Параметр {key} должен быть конечным числом")
-            params[key] = value
-    return source_system, params
+    for system in (source_system, target_system):
+        if system not in SYSTEMS:
+            raise HTTPException(400, detail=f"Неизвестная система координат: {system}")
+    if source_system == target_system:
+        raise HTTPException(400, detail="Исходная и конечная системы координат совпадают")
+    return source_system, target_system
 
 
 async def build_report(file: UploadFile, settings) -> str:
     """Проверка файла, преобразование координат и отчёт в формате Markdown"""
-    source_system, params = settings
+    source_system, target_system = settings
 
     # Проверка типа файла
     if not file.filename.lower().endswith(('.xlsx', '.xls')):
@@ -80,10 +71,9 @@ async def build_report(file: UploadFile, settings) -> str:
         # Преобразование координат
         df_transformed = GSK_2011(
             sk1=source_system,
-            sk2="ГСК-2011",
+            sk2=target_system,
             parameters_path=PARAMETERS_PATH,
-            df=df,
-            custom_params=params
+            df=df
         )
 
         # Генерация отчета в памяти
@@ -91,16 +81,11 @@ async def build_report(file: UploadFile, settings) -> str:
             df_before=df,
             df_after=df_transformed,
             sk1=source_system,
-            sk2="ГСК-2011",
-            parameters={source_system: params}
+            sk2=target_system,
+            parameters=PARAMETERS
         )
     except Exception as e:
         raise HTTPException(500, detail=f"Ошибка обработки: {str(e)}")
-
-
-@app.get("/parameters")
-async def get_parameters():
-    return PARAMETERS
 
 
 # Markdown - для показа на странице
@@ -131,7 +116,7 @@ async def process_excel_docx(file: UploadFile = File(...), settings=Depends(tran
 
 @app.get("/")
 async def health_check():
-    return {"status": "ok", "systems": list(PARAMETERS.keys())}
+    return {"status": "ok", "systems": SYSTEMS}
 
 def keep_alive():
     while True:

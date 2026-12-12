@@ -10,23 +10,12 @@ BACKEND_URL = os.environ.get("BACKEND_URL", "https://compmathtabn.onrender.com")
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-# Имя поля API -> (ключ в parameters.json, подпись)
-FIELDS = {
-    "dx": ("ΔX", "ΔX, м"),
-    "dy": ("ΔY", "ΔY, м"),
-    "dz": ("ΔZ", "ΔZ, м"),
-    "wx": ("ωx", "ωx, угл. с"),
-    "wy": ("ωy", "ωy, угл. с"),
-    "wz": ("ωz", "ωz, угл. с"),
-    "m": ("m", "m, ×10⁻⁶"),
-}
 
-
-@st.cache_data(ttl=300, show_spinner="Загрузка параметров с сервера...")
-def load_parameters(url):
-    response = requests.get(f"{url}/parameters", timeout=60)
+@st.cache_data(ttl=300, show_spinner="Загрузка списка систем с сервера...")
+def load_systems(url):
+    response = requests.get(f"{url}/", timeout=60)
     response.raise_for_status()
-    return response.json()
+    return response.json()["systems"]
 
 
 def request_report(endpoint, uploaded_file, data):
@@ -49,41 +38,31 @@ def request_report(endpoint, uploaded_file, data):
 # Настройка интерфейса Streamlit
 st.title("Преобразование координатных данных")
 st.write("""
-Выберите параметры преобразования и загрузите Excel-файл с колонками `Name`, `X`, `Y`, `Z`.
+Выберите системы координат и загрузите Excel-файл с колонками `Name`, `X`, `Y`, `Z`.
 Отчёт появится на странице, а скачать его можно в формате Word или Markdown.
 """)
 
 try:
-    PARAMETERS = load_parameters(BACKEND_URL)
+    SYSTEMS = load_systems(BACKEND_URL)
 except requests.exceptions.RequestException as e:
-    st.error(f"Не удалось получить параметры с сервера {BACKEND_URL}: {e}")
+    st.error(f"Не удалось получить список систем с сервера {BACKEND_URL}: {e}")
     st.stop()
 
-# ДОБАВЛЕНО: настройки преобразования
-st.subheader("Параметры преобразования")
+# ДОБАВЛЕНО: выбор исходной и конечной систем координат
 col_from, col_to = st.columns(2)
-source_system = col_from.selectbox("Исходная система координат", list(PARAMETERS))
-col_to.text_input("Конечная система координат", "ГСК-2011", disabled=True)
-
-# Смена номера версии пересоздаёт поля, то есть возвращает стандартные значения
-version = st.session_state.setdefault("version", 0)
-columns = st.columns(3)
-values = {}
-for i, (field, (key, label)) in enumerate(FIELDS.items()):
-    values[field] = columns[i % 3].number_input(
-        label,
-        value=float(PARAMETERS[source_system][key]),
-        step=0.001,
-        format="%.6f",
-        key=f"{field}_{source_system}_{version}",
-    )
-
-
-def reset_parameters():
-    st.session_state["version"] += 1
-
-
-st.button("Сбросить к стандартным значениям", on_click=reset_parameters)
+source_system = col_from.selectbox(
+    "Система координат загружаемого файла",
+    SYSTEMS,
+    index=SYSTEMS.index("СК-42")
+)
+target_system = col_to.selectbox(
+    "Преобразовать в систему",
+    SYSTEMS,
+    index=SYSTEMS.index("ГСК-2011")
+)
+same_system = source_system == target_system
+if same_system:
+    st.warning("Выберите разные системы координат.")
 
 # Загрузка файла
 uploaded_file = st.file_uploader(
@@ -93,11 +72,11 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file is not None:
-    data = {"source_system": source_system, **values}
-    # По этому ключу видно, что файл или настройки изменились
+    data = {"source_system": source_system, "target_system": target_system}
+    # По этому ключу видно, что файл или выбранные системы изменились
     signature = (uploaded_file.file_id, tuple(data.items()))
 
-    if st.button("Преобразовать координаты", type="primary"):
+    if st.button("Преобразовать координаты", type="primary", disabled=same_system):
         st.session_state.pop("result", None)
         with st.spinner("Обработка файла..."):
             try:
