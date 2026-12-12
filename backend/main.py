@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import Response
 import pandas as pd
 from io import BytesIO
@@ -9,6 +9,11 @@ import threading
 import time
 import requests
 import os
+import math
+import tempfile
+from pathlib import Path
+from typing import Optional
+import pypandoc
 
 app = FastAPI(
     title="Coordinate Transformation API",
@@ -16,50 +21,113 @@ app = FastAPI(
 )
 
 # Загружаем параметры один раз при старте
-with open("data/parameters.json", "r", encoding="utf-8") as f:
+PARAMETERS_PATH = Path(__file__).resolve().parent.parent / "data" / "parameters.json"
+with open(PARAMETERS_PATH, "r", encoding="utf-8") as f:
     PARAMETERS = json.load(f)
 
-@app.post("/process-excel/")
-async def process_excel(file: UploadFile = File(...)):
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+# ДОБАВЛЕНО: настройки преобразования из формы (незаполненные берутся из parameters.json)
+def transform_settings(
+    source_system: str = Form("СК-42"),
+    dx: Optional[float] = Form(None),
+    dy: Optional[float] = Form(None),
+    dz: Optional[float] = Form(None),
+    wx: Optional[float] = Form(None),
+    wy: Optional[float] = Form(None),
+    wz: Optional[float] = Form(None),
+    m: Optional[float] = Form(None),
+):
+    if source_system not in PARAMETERS:
+        raise HTTPException(400, detail=f"Неизвестная система координат: {source_system}")
+
+    params = dict(PARAMETERS[source_system])
+    for key, value in zip(["ΔX", "ΔY", "ΔZ", "ωx", "ωy", "ωz", "m"], [dx, dy, dz, wx, wy, wz, m]):
+        if value is not None:
+            if not math.isfinite(value):
+                raise HTTPException(400, detail=f"Параметр {key} должен быть конечным числом")
+            params[key] = value
+    return source_system, params
+
+
+async def build_report(file: UploadFile, settings) -> str:
+    """Проверка файла, преобразование координат и отчёт в формате Markdown"""
+    source_system, params = settings
+
+    # Проверка типа файла
+    if not file.filename.lower().endswith(('.xlsx', '.xls')):
+        raise HTTPException(400, detail="Требуется файл Excel (.xlsx или .xls)")
+
+    # Чтение файла в память
+    contents = await file.read()
     try:
-        # Проверка типа файла
-        if not file.filename.lower().endswith(('.xlsx', '.xls')):
-            raise HTTPException(400, detail="Требуется файл Excel (.xlsx или .xls)")
+        df = pd.read_excel(BytesIO(contents))
+    except Exception as e:
+        raise HTTPException(400, detail=f"Не удалось прочитать Excel-файл: {e}")
 
-        # Чтение файла в память
-        contents = await file.read()
-        df = pd.read_excel(BytesIO(contents), engine='openpyxl')
+    # Проверка колонок и значений
+    if not all(col in df.columns for col in ['Name', 'X', 'Y', 'Z']):
+        raise HTTPException(400, detail="Файл должен содержать колонки: Name, X, Y, Z")
+    if df.empty:
+        raise HTTPException(400, detail="В файле нет ни одной точки")
+    for col in ['X', 'Y', 'Z']:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+        if df[col].isna().any():
+            raise HTTPException(400, detail=f"В колонке {col} есть пустые или нечисловые значения")
 
-        # Проверка колонок
-        required_columns = ['Name', 'X', 'Y', 'Z']
-        if not all(col in df.columns for col in required_columns):
-            raise HTTPException(400, detail="Файл должен содержать колонки: Name, X, Y, Z")
-
+    try:
         # Преобразование координат
         df_transformed = GSK_2011(
-            sk1="СК-42",
+            sk1=source_system,
             sk2="ГСК-2011",
-            parameters_path="data/parameters.json",
-            df=df
+            parameters_path=PARAMETERS_PATH,
+            df=df,
+            custom_params=params
         )
 
         # Генерация отчета в памяти
-        report_content = generate_markdown_report(
+        return generate_markdown_report(
             df_before=df,
             df_after=df_transformed,
-            sk1="СК-42",
+            sk1=source_system,
             sk2="ГСК-2011",
-            parameters=PARAMETERS
+            parameters={source_system: params}
         )
-
-        return Response(
-            content=report_content,
-            media_type="text/markdown",
-            headers={"Content-Disposition": "attachment; filename=report.md"}
-        )
-
     except Exception as e:
         raise HTTPException(500, detail=f"Ошибка обработки: {str(e)}")
+
+
+@app.get("/parameters")
+async def get_parameters():
+    return PARAMETERS
+
+
+# Markdown - для показа на странице
+@app.post("/process-excel/")
+async def process_excel(file: UploadFile = File(...), settings=Depends(transform_settings)):
+    report = await build_report(file, settings)
+    return Response(content=report, media_type="text/markdown")
+
+
+# ДОБАВЛЕНО: тот же отчёт в формате Word (для скачивания)
+@app.post("/process-excel-docx/")
+async def process_excel_docx(file: UploadFile = File(...), settings=Depends(transform_settings)):
+    report = await build_report(file, settings)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "report.docx")
+            pypandoc.convert_text(report, "docx", format="markdown", outputfile=path)
+            with open(path, "rb") as f:
+                content = f.read()
+    except Exception as e:
+        raise HTTPException(500, detail=f"Ошибка создания Word-файла: {str(e)}")
+
+    return Response(
+        content=content,
+        media_type=DOCX_TYPE,
+        headers={"Content-Disposition": "attachment; filename=coordinate_report.docx"}
+    )
 
 @app.get("/")
 async def health_check():
