@@ -101,13 +101,13 @@ if uploaded_file is not None:
         col_word.download_button(
             label="Скачать отчет Word (.docx)",
             data=docx_report,
-            file_name="coordinate_report.docx",
+            file_name=f"coordinate_report_{target_system}.docx",
             mime=DOCX_TYPE
         )
         col_md.download_button(
             label="Скачать отчет Markdown (.md)",
             data=markdown_report,
-            file_name="coordinate_report.md",
+            file_name=f"coordinate_report_{target_system}.md",
             mime="text/markdown"
         )
         st.markdown("---")
