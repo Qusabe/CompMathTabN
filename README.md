@@ -23,3 +23,46 @@ Excel-файл, работающий как веб-сервис. В качест
 Полученный результат затем они могут прочитать в бразуере, и по 
 желанию могут сказать файл-отчёт с результатами в формате Word или Markdown.
 
+# Структура проекта
+
+- main.py -- FastAPI-бэкенд для обработки Excel и генерации отчёта
+- app.py -- Streamlit-фронтенд для загрузки, скачивания файла, и для взаимодействия пользователя с программой
+- coordinate_transform.py -- функции преобразования координат и генерации отчёта
+- generate_test_xlsx.py -- генерация тестового файла с случайными координатами в формате xlsx
+- parameters.json -- параметры преобразования координат
+- requirements.txt -- зависимости, требуемые проектом
+- .gitignore -- исключение ненужных файлов 
+
+# Установка и запуск 
+
+1. Клонируйте репозиторий:
+```commandline
+git clone https://github.com/Qusabe/CompMathTabN.git
+cd CompMathTabN.git
+```
+2. Создайте и активируйте виртуальное окружение:
+```commandline
+python -m venv venv
+venv\Scripts\activate
+```
+3. Установите зависимости:
+```commandline
+pip install -r requirements.txt
+```
+4. Запустите FastAPI-бэкенд (в одном терминале):
+```commandline
+uvicorn main:app --reload
+```
+5. Запустите Streamlit-фронтенд (в другом терминале):
+```commandline
+streamlit run app.py
+```
+6. Откройте в браузере: http://localhost:8501
+   - Загрузите Excel-файл (пример формата):
+   ```excel
+     Name    X        Y        Z
+     Point1  1000.123 1500.234 500.345
+     Point2  2000.456 2500.567 1000.678
+     ```
+   - Нажмите "Преобразовать координаты"
+   - Скачайте отчёт в формате Word или Markdown
