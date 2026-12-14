@@ -1,54 +1,54 @@
 import pandas as pd
 from sympy import symbols, Matrix, N, latex
-import json  # Добавлен импорт json
+import json
 import math
 
-# ИЗМЕНЕНО: параметры хранятся в единицах таблицы задания (ω - угл. секунды, m - ×10⁻⁶)
-ARCSEC_TO_RAD = math.pi / (180 * 3600)
+# параметры хранятся в единицах таблицы задания
+arcsec_to_rad = math.pi / (180 * 3600)
 
 
 def to_formula_units(p):
-    """Перевод параметров из единиц таблицы в единицы формулы (радианы, безразмерный m)"""
+    """Перевод параметров из единиц таблицы в единицы формулы"""
     return {
         "ΔX": p["ΔX"], "ΔY": p["ΔY"], "ΔZ": p["ΔZ"],
-        "ωx": p["ωx"] * ARCSEC_TO_RAD,
-        "ωy": p["ωy"] * ARCSEC_TO_RAD,
-        "ωz": p["ωz"] * ARCSEC_TO_RAD,
+        "ωx": p["ωx"] * arcsec_to_rad,
+        "ωy": p["ωy"] * arcsec_to_rad,
+        "ωz": p["ωz"] * arcsec_to_rad,
         "m": p["m"] * 1e-6,
     }
 
 # Параметры в parameters.json заданы для перехода из системы X в ГСК-2011
-BASE_SYSTEM = "ГСК-2011"
+base_system = "ГСК-2011"
 
 ΔX, ΔY, ΔZ, ωx, ωy, ωz, m = symbols('ΔX ΔY ΔZ ωx ωy ωz m')
 X, Y, Z = symbols('X Y Z')
 
-ROTATION = Matrix([
+rotation = Matrix([
     [1, ωz, -ωy],
     [-ωz, 1, ωx],
     [ωy, -ωx, 1]
 ])
-POINT = Matrix([X, Y, Z])
-SHIFT = Matrix([ΔX, ΔY, ΔZ])
+point = Matrix([X, Y, Z])
+shift = Matrix([ΔX, ΔY, ΔZ])
 
-# Прямая (X -> ГСК-2011) и обратная (ГСК-2011 -> X) формулы из задания
-FORWARD = (1 + m) * ROTATION @ POINT + SHIFT
-INVERSE = (1 - m) * ROTATION.T @ POINT - SHIFT
+# Прямая (X -> ГСК-2011) и обратная (ГСК-2011 -> X) формулы
+forward = (1 + m) * rotation @ point + shift
+inverse = (1 - m) * rotation.T @ point - shift
 
 
 def transformation_steps(sk1, sk2, parameters):
-    """ДОБАВЛЕНО: любое преобразование идёт через ГСК-2011 (один или два шага)"""
+    """любое преобразование идёт через ГСК-2011"""
     for system in (sk1, sk2):
-        if system != BASE_SYSTEM and system not in parameters:
+        if system != base_system and system not in parameters:
             raise ValueError(f"Система {system} не найдена в параметрах")
     if sk1 == sk2:
         raise ValueError("Исходная и конечная системы координат совпадают")
 
     steps = []
-    if sk1 != BASE_SYSTEM:
-        steps.append((sk1, BASE_SYSTEM, FORWARD, parameters[sk1]))
-    if sk2 != BASE_SYSTEM:
-        steps.append((BASE_SYSTEM, sk2, INVERSE, parameters[sk2]))
+    if sk1 != base_system:
+        steps.append((sk1, base_system, forward, parameters[sk1]))
+    if sk2 !=base_system:
+        steps.append((base_system, sk2, inverse, parameters[sk2]))
     return steps
 
 
@@ -99,7 +99,7 @@ def generate_markdown_report(df_before, df_after, sk1, sk2, parameters):
     report.append(f"**Исходная система**: {sk1}  \n")
     report.append(f"**Конечная система**: {sk2}  \n\n")
     if len(steps) == 2:
-        report.append(f"Преобразование выполнено в два шага: {sk1} → {BASE_SYSTEM} → {sk2}.\n\n")
+        report.append(f"Преобразование выполнено в два шага: {sk1} → {base_system} → {sk2}.\n\n")
 
     report.append("## Использованные параметры\n\n")
     units = {"ΔX": "м", "ΔY": "м", "ΔZ": "м", "ωx": "угл. с", "ωy": "угл. с", "ωz": "угл. с", "m": "×10⁻⁶"}

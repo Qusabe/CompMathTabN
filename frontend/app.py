@@ -5,10 +5,10 @@ import os
 import requests
 import streamlit as st
 
-# URL бэкенд-сервера (для локального запуска: BACKEND_URL=http://localhost:8000)
-BACKEND_URL = os.environ.get("BACKEND_URL", "https://compmathtabn.onrender.com")
+# URL бэкенд-сервера (для локального запуска: http://localhost:8000)
+backend_url = os.environ.get("BACKEND_URL", "https://compmathtabn.onrender.com")
 
-DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+docx_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 @st.cache_data(ttl=300, show_spinner="Загрузка списка систем с сервера...")
@@ -21,7 +21,7 @@ def load_systems(url):
 def request_report(endpoint, uploaded_file, data):
     """Отправка файла и настроек на бэкенд"""
     response = requests.post(
-        f"{BACKEND_URL}/{endpoint}/",
+        f"{backend_url}/{endpoint}/",
         files={"file": (uploaded_file.name, uploaded_file.getvalue())},
         data=data,
         timeout=60,
@@ -43,22 +43,22 @@ st.write("""
 """)
 
 try:
-    SYSTEMS = load_systems(BACKEND_URL)
+    systems = load_systems(backend_url)
 except requests.exceptions.RequestException as e:
-    st.error(f"Не удалось получить список систем с сервера {BACKEND_URL}: {e}")
+    st.error(f"Не удалось получить список систем с сервера {backend_url}: {e}")
     st.stop()
 
 # ДОБАВЛЕНО: выбор исходной и конечной систем координат
 col_from, col_to = st.columns(2)
 source_system = col_from.selectbox(
     "Система координат загружаемого файла",
-    SYSTEMS,
-    index=SYSTEMS.index("СК-42")
+    systems,
+    index=systems.index("СК-42")
 )
 target_system = col_to.selectbox(
     "Преобразовать в систему",
-    SYSTEMS,
-    index=SYSTEMS.index("ГСК-2011")
+    systems,
+    index=systems.index("ГСК-2011")
 )
 same_system = source_system == target_system
 if same_system:
@@ -73,7 +73,7 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
     data = {"source_system": source_system, "target_system": target_system}
-    # По этому ключу видно, что файл или выбранные системы изменились
+    # По ключу видно, что файл или выбранные системы изменились
     signature = (uploaded_file.file_id, tuple(data.items()))
 
     if st.button("Преобразовать координаты", type="primary", disabled=same_system):
@@ -102,7 +102,7 @@ if uploaded_file is not None:
             label="Скачать отчет Word (.docx)",
             data=docx_report,
             file_name=f"coordinate_report_{target_system}.docx",
-            mime=DOCX_TYPE
+            mime=docx_type
         )
         col_md.download_button(
             label="Скачать отчет Markdown (.md)",

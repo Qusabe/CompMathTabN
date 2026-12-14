@@ -24,19 +24,19 @@ def generate_xlsx(file_path, num_rows):
     for i in range(1, num_rows + 1):
         sheet.append([f"Point {i}", random_number(), random_number(), random_number()])
 
-    # Отображать 3 знака после запятой
+    # Отображаем 3 знака после запятой
     for row in sheet.iter_rows(min_row=2, min_col=2, max_col=4):
         for cell in row:
             cell.number_format = '0.000'
 
-    # Ширина столбцов
+    # Устанавливаем ширину столбцов
     for column in 'ABCD':
         sheet.column_dimensions[column].width = 14
 
     workbook.save(file_path)
 
 data_dir = Path(__file__).resolve().parent.parent / 'data'
-data_dir.mkdir(exist_ok=True)  # создаёт папку, если её ещё нет
+data_dir.mkdir(exist_ok=True)  # создаём папку, если её ещё нет
 
 # Пример использования функции
 generate_xlsx(data_dir / 'test_coordinates.xlsx', 10)

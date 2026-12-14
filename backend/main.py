@@ -2,9 +2,11 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import Response
 import pandas as pd
 from io import BytesIO
-from coordinate_transform import GSK_2011, generate_markdown_report, BASE_SYSTEM
+
+from backend.coordinate_transform import base_system
+from coordinate_transform import GSK_2011, generate_markdown_report, base_system
 import json
-import uvicorn  # Добавлен импорт uvicorn
+import uvicorn
 import threading
 import time
 import requests
@@ -19,23 +21,23 @@ app = FastAPI(
 )
 
 # Загружаем параметры один раз при старте
-PARAMETERS_PATH = Path(__file__).resolve().parent.parent / "data" / "parameters.json"
-with open(PARAMETERS_PATH, "r", encoding="utf-8") as f:
-    PARAMETERS = json.load(f)
+parameters_path = Path(__file__).resolve().parent.parent / "data" / "parameters.json"
+with open(parameters_path, "r", encoding="utf-8") as f:
+    parameters = json.load(f)
 
-DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-
-SYSTEMS = [BASE_SYSTEM, *PARAMETERS]
+docx_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-# ИЗМЕНЕНО: пользователь выбирает исходную и конечную системы координат
+systems = [base_system, *parameters]
+
+
+# Выбор исходной и конечной систем координат
 def transform_settings(
     source_system: str = Form("СК-42"),
-    target_system: str = Form(BASE_SYSTEM),
+    target_system: str = Form(base_system),
 ):
     for system in (source_system, target_system):
-        if system not in SYSTEMS:
+        if system not in systems:
             raise HTTPException(400, detail=f"Неизвестная система координат: {system}")
     if source_system == target_system:
         raise HTTPException(400, detail="Исходная и конечная системы координат совпадают")
@@ -43,7 +45,7 @@ def transform_settings(
 
 
 async def build_report(file: UploadFile, settings) -> str:
-    """Проверка файла, преобразование координат и отчёт в формате Markdown"""
+    """Проверка файла, преобразование координат и создание отчёта Markdown"""
     source_system, target_system = settings
 
     # Проверка типа файла
@@ -72,7 +74,7 @@ async def build_report(file: UploadFile, settings) -> str:
         df_transformed = GSK_2011(
             sk1=source_system,
             sk2=target_system,
-            parameters_path=PARAMETERS_PATH,
+            parameters_path=parameters_path,
             df=df
         )
 
@@ -82,7 +84,7 @@ async def build_report(file: UploadFile, settings) -> str:
             df_after=df_transformed,
             sk1=source_system,
             sk2=target_system,
-            parameters=PARAMETERS
+            parameters=parameters
         )
     except Exception as e:
         raise HTTPException(500, detail=f"Ошибка обработки: {str(e)}")
@@ -95,7 +97,7 @@ async def process_excel(file: UploadFile = File(...), settings=Depends(transform
     return Response(content=report, media_type="text/markdown")
 
 
-# ДОБАВЛЕНО: тот же отчёт в формате Word (для скачивания)
+# Создание отчёта в виде Word файла
 @app.post("/process-excel-docx/")
 async def process_excel_docx(file: UploadFile = File(...), settings=Depends(transform_settings)):
     report = await build_report(file, settings)
@@ -110,13 +112,13 @@ async def process_excel_docx(file: UploadFile = File(...), settings=Depends(tran
 
     return Response(
         content=content,
-        media_type=DOCX_TYPE,
+        media_type=docx_type,
         headers={"Content-Disposition": "attachment; filename=coordinate_report.docx"}
     )
 
 @app.get("/")
 async def health_check():
-    return {"status": "ok", "systems": SYSTEMS}
+    return {"status": "ok", "systems": systems}
 
 def keep_alive():
     while True:
